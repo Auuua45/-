@@ -1,0 +1,1152 @@
+# Промпт для создания сайта по сборке комплектующих ПК
+
+## Технологический стек
+
+### Backend
+- **Node.js + Express.js**
+- **SQLite3** для базы данных
+- **express-session** для управления сессиями
+- **cookie-parser** для работы с cookies
+- **crypto** (встроенный модуль Node.js) для хеширования паролей
+- **multer** для загрузки изображений
+
+### Frontend
+- **React** с React Router для навигации
+- **Tailwind CSS** для стилизации
+- **Axios** для HTTP запросов
+- **React Context API** для state management
+- **React Hook Form** для работы с формами
+
+### Важно
+- **Docker НЕ требуется** - проект должен запускаться через обычный `npm install` и `npm start`
+- **Не использовать JWT** - использовать express-session
+- **Не использовать bcrypt** - использовать встроенный модуль crypto.pbkdf2 для хеширования паролей
+
+---
+
+## Структура базы данных SQLite
+
+### Таблица: users
+```sql
+CREATE TABLE users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT UNIQUE NOT NULL,
+    email TEXT UNIQUE NOT NULL,
+    password_hash TEXT NOT NULL,
+    role TEXT DEFAULT 'user' CHECK(role IN ('user', 'admin')),
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+```
+
+### Таблица: cpus (процессоры)
+```sql
+CREATE TABLE cpus (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    brand TEXT NOT NULL,
+    socket TEXT NOT NULL,
+    cores INTEGER NOT NULL,
+    threads INTEGER NOT NULL,
+    base_clock REAL NOT NULL,
+    boost_clock REAL,
+    tdp INTEGER NOT NULL,
+    price REAL NOT NULL,
+    image_url TEXT,
+    shop_links TEXT, -- JSON строка с ссылками на магазины
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+```
+
+### Таблица: motherboards (материнские платы)
+```sql
+CREATE TABLE motherboards (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    brand TEXT NOT NULL,
+    socket TEXT NOT NULL,
+    chipset TEXT NOT NULL,
+    form_factor TEXT NOT NULL,
+    ram_slots INTEGER NOT NULL,
+    max_ram INTEGER NOT NULL,
+    ram_type TEXT NOT NULL, -- DDR4 или DDR5
+    m2_slots INTEGER DEFAULT 0,
+    pcie_slots INTEGER DEFAULT 0,
+    price REAL NOT NULL,
+    image_url TEXT,
+    shop_links TEXT,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+```
+
+### Таблица: gpus (видеокарты)
+```sql
+CREATE TABLE gpus (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    brand TEXT NOT NULL,
+    chipset TEXT NOT NULL,
+    memory INTEGER NOT NULL, -- в GB
+    memory_type TEXT NOT NULL,
+    tdp INTEGER NOT NULL,
+    length REAL NOT NULL, -- в мм
+    pcie_version TEXT,
+    price REAL NOT NULL,
+    image_url TEXT,
+    shop_links TEXT,
+    benchmark_score INTEGER, -- для расчета FPS
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+```
+
+### Таблица: ram (оперативная память)
+```sql
+CREATE TABLE ram (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    brand TEXT NOT NULL,
+    capacity INTEGER NOT NULL, -- в GB
+    type TEXT NOT NULL, -- DDR4 или DDR5
+    speed INTEGER NOT NULL, -- MHz
+    cas_latency TEXT,
+    voltage REAL,
+    price REAL NOT NULL,
+    image_url TEXT,
+    shop_links TEXT,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+```
+
+### Таблица: storage (накопители)
+```sql
+CREATE TABLE storage (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    brand TEXT NOT NULL,
+    type TEXT NOT NULL, -- SSD, HDD, NVMe
+    capacity INTEGER NOT NULL, -- в GB
+    interface TEXT NOT NULL, -- SATA, M.2, PCIe
+    read_speed INTEGER, -- MB/s
+    write_speed INTEGER, -- MB/s
+    price REAL NOT NULL,
+    image_url TEXT,
+    shop_links TEXT,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+```
+
+### Таблица: psus (блоки питания)
+```sql
+CREATE TABLE psus (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    brand TEXT NOT NULL,
+    wattage INTEGER NOT NULL,
+    efficiency TEXT, -- 80+Bronze, 80+Gold, 80+Platinum
+    modular TEXT, -- full, semi, non
+    price REAL NOT NULL,
+    image_url TEXT,
+    shop_links TEXT,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+```
+
+### Таблица: cases (корпуса)
+```sql
+CREATE TABLE cases (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    brand TEXT NOT NULL,
+    form_factor TEXT NOT NULL,
+    max_gpu_length REAL, -- в мм
+    max_psu_length REAL, -- в мм
+    max_cpu_cooler_height REAL, -- в мм
+    price REAL NOT NULL,
+    image_url TEXT,
+    shop_links TEXT,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+```
+
+### Таблица: cooling (системы охлаждения)
+```sql
+CREATE TABLE cooling (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    brand TEXT NOT NULL,
+    type TEXT NOT NULL, -- air или aio
+    socket_support TEXT, -- JSON массив поддерживаемых сокетов
+    tdp_rating INTEGER, -- максимальный TDP
+    height REAL, -- для воздушных кулеров в мм
+    radiator_size TEXT, -- для AIO: 120mm, 240mm, 360mm
+    price REAL NOT NULL,
+    image_url TEXT,
+    shop_links TEXT,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+```
+
+### Таблица: peripherals (периферия)
+```sql
+CREATE TABLE peripherals (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    brand TEXT NOT NULL,
+    category TEXT NOT NULL, -- monitor, keyboard, mouse, headset
+    specs TEXT, -- JSON со спецификациями
+    price REAL NOT NULL,
+    image_url TEXT,
+    shop_links TEXT,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+```
+
+### Таблица: builds (сборки пользователей)
+```sql
+CREATE TABLE builds (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    description TEXT,
+    is_public INTEGER DEFAULT 0, -- 0 = приватная, 1 = публичная
+    total_price REAL DEFAULT 0,
+    estimated_fps TEXT, -- JSON с расчетами FPS
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+```
+
+### Таблица: build_components (компоненты в сборках)
+```sql
+CREATE TABLE build_components (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    build_id INTEGER NOT NULL,
+    component_type TEXT NOT NULL, -- cpu, motherboard, gpu, ram, storage, psu, case, cooling, peripheral
+    component_id INTEGER NOT NULL,
+    quantity INTEGER DEFAULT 1, -- для RAM, storage, peripherals
+    FOREIGN KEY (build_id) REFERENCES builds(id) ON DELETE CASCADE
+);
+```
+
+### Таблица: build_ratings (рейтинги сборок)
+```sql
+CREATE TABLE build_ratings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    build_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    rating INTEGER NOT NULL CHECK(rating >= 1 AND rating <= 5),
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(build_id, user_id),
+    FOREIGN KEY (build_id) REFERENCES builds(id) ON DELETE CASCADE,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+```
+
+### Таблица: build_comments (комментарии к сборкам)
+```sql
+CREATE TABLE build_comments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    build_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    comment TEXT NOT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (build_id) REFERENCES builds(id) ON DELETE CASCADE,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+```
+
+### Таблица: purchases (покупки)
+```sql
+CREATE TABLE purchases (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    build_id INTEGER NOT NULL,
+    total_amount REAL NOT NULL,
+    status TEXT DEFAULT 'pending', -- pending, completed, cancelled
+    purchase_date DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    FOREIGN KEY (build_id) REFERENCES builds(id) ON DELETE CASCADE
+);
+```
+
+### Таблица: games (для калькулятора FPS)
+```sql
+CREATE TABLE games (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    min_cpu_score INTEGER, -- минимальный балл CPU
+    min_gpu_score INTEGER, -- минимальный балл GPU
+    recommended_cpu_score INTEGER,
+    recommended_gpu_score INTEGER,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+```
+
+---
+
+## Основной функционал
+
+### 1. Аутентификация и авторизация
+
+**Требования:**
+- Использовать **express-session** для управления сессиями
+- Использовать встроенный **crypto.pbkdf2** для хеширования паролей
+- Cookie-based аутентификация
+- Две роли: `user` (обычный пользователь) и `admin` (администратор)
+
+**Функции:**
+- Регистрация новых пользователей
+  - Поля: username, email, password
+  - Валидация email формата
+  - Проверка уникальности username и email
+  - Хеширование пароля с помощью crypto.pbkdf2
+- Вход в систему
+  - Проверка credentials
+  - Создание сессии
+- Выход из системы
+  - Уничтожение сессии
+- Защищенные маршруты
+  - Middleware для проверки авторизации
+  - Middleware для проверки роли администратора
+
+---
+
+### 2. Админ-панель
+
+**Доступ:** только для пользователей с ролью `admin`
+
+**Функции:**
+
+#### 2.1 Управление комплектующими (CRUD)
+Для каждой категории (CPU, материнские платы, GPU, RAM, накопители, БП, корпуса, охлаждение, периферия):
+- **Создание** нового компонента
+  - Форма со всеми характеристиками
+  - Загрузка изображения (multer)
+  - Добавление ссылок на магазины Казахстана (Kaspi.kz, Mechta.kz, Sulpak.kz)
+- **Просмотр** списка всех компонентов
+  - Таблица с пагинацией
+  - Поиск и фильтры
+- **Редактирование** существующего компонента
+  - Предзаполненная форма
+  - Возможность изменить изображение
+- **Удаление** компонента
+  - С подтверждением
+
+#### 2.2 Статистика
+- Количество зарегистрированных пользователей
+- Количество созданных сборок
+- Количество публичных сборок
+- Самые популярные компоненты
+- Общая стоимость всех сборок
+
+#### 2.3 Модерация
+- Просмотр всех публичных сборок
+- Возможность скрыть неподходящую сборку
+- Просмотр комментариев
+
+#### 2.4 Управление играми (для калькулятора FPS)
+- Добавление новых игр
+- Указание минимальных и рекомендуемых требований (в виде баллов CPU/GPU)
+
+---
+
+### 3. Каталог комплектующих
+
+**Страницы:**
+- Отдельная страница для каждой категории:
+  - Процессоры (CPUs)
+  - Материнские платы (Motherboards)
+  - Видеокарты (GPUs)
+  - Оперативная память (RAM)
+  - Накопители (Storage)
+  - Блоки питания (PSUs)
+  - Корпуса (Cases)
+  - Системы охлаждения (Cooling)
+  - Периферия (Peripherals)
+
+**Функции на каждой странице:**
+- **Карточки товаров** с:
+  - Изображением
+  - Названием и брендом
+  - Ключевыми характеристиками
+  - Ценой
+  - Кнопкой "Подробнее"
+  - Кнопкой "Добавить в сборку"
+- **Фильтры** по:
+  - Бренду
+  - Цене (диапазон)
+  - Специфическим характеристикам (сокет, TDP, память и т.д.)
+- **Поиск** по названию/модели
+- **Сортировка:**
+  - По цене (возрастание/убывание)
+  - По популярности
+  - По производительности (где применимо)
+- **Пагинация** (20 товаров на страницу)
+
+**Модальное окно "Подробнее":**
+- Полная информация о компоненте
+- Все характеристики
+- Ссылки на магазины Казахстана для покупки
+- Кнопка "Добавить в сборку"
+
+---
+
+### 4. Конфигуратор сборки (пошаговый мастер)
+
+**Концепция:** Пользователь проходит через пошаговый процесс выбора компонентов с автоматической проверкой совместимости на каждом шаге.
+
+#### Шаг 0: Выбор цели сборки (опционально)
+- **Варианты:**
+  - Игровой ПК (бюджет: низкий / средний / высокий)
+  - Рабочая станция (видеомонтаж, 3D-моделирование)
+  - Офисный ПК
+  - Под конкретные игры (с вводом названий игр)
+- На основе выбора система может рекомендовать компоненты
+
+#### Шаг 1: Выбор процессора (CPU)
+- Отображение всех доступных процессоров
+- Фильтры: бренд (Intel/AMD), цена, количество ядер, TDP
+- Пользователь выбирает один CPU
+- **Сохранение:** socket, TDP, бренд CPU
+
+#### Шаг 2: Выбор материнской платы (Motherboard)
+- **Автоматическая фильтрация:** показывать только платы с совместимым сокетом
+- Фильтры: чипсет, форм-фактор, количество слотов RAM
+- Пользователь выбирает одну материнскую плату
+- **Сохранение:** socket, форм-фактор, тип RAM (DDR4/DDR5), max_ram, количество слотов M.2
+
+#### Шаг 3: Выбор оперативной памяти (RAM)
+- **Автоматическая фильтрация:** показывать только RAM совместимого типа (DDR4 или DDR5)
+- Фильтры: объем, скорость, бренд
+- Пользователь может выбрать несколько планок (обычно 2 или 4)
+- **Проверка:** общий объем не превышает max_ram материнской платы
+- **Проверка:** количество планок не превышает количество слотов
+- **Сохранение:** общий объем RAM
+
+#### Шаг 4: Выбор видеокарты (GPU) - опционально
+- Для офисных ПК с встроенной графикой можно пропустить
+- Фильтры: бренд (NVIDIA/AMD), память, цена
+- Пользователь выбирает одну GPU или пропускает шаг
+- **Сохранение:** длина GPU, TDP, benchmark_score (для расчета FPS)
+
+#### Шаг 5: Выбор накопителя (Storage)
+- Фильтры: тип (SSD/HDD/NVMe), объем, интерфейс
+- Пользователь может добавить несколько накопителей
+- **Проверка для M.2:** количество M.2 накопителей не превышает количество M.2 слотов на материнской плате
+- **Сохранение:** список накопителей
+
+#### Шаг 6: Выбор системы охлаждения (Cooling)
+- Фильтры: тип (воздушное/водяное AIO), совместимость с сокетом
+- **Автоматическая фильтрация:** показывать только кулеры, совместимые с сокетом CPU
+- **Предупреждение:** если TDP кулера < TDP процессора, показать warning
+- **Сохранение:** высота кулера (для воздушного) или размер радиатора (для AIO)
+
+#### Шаг 7: Выбор корпуса (Case)
+- Фильтры: форм-фактор, цена, бренд
+- **Автоматическая фильтрация:** показывать только корпуса, совместимые с форм-фактором материнской платы
+- **Проверки:**
+  - Если выбрана GPU: `max_gpu_length` корпуса >= длина GPU
+  - Если выбран воздушный кулер: `max_cpu_cooler_height` >= высота кулера
+- **Сохранение:** max_psu_length
+
+#### Шаг 8: Выбор блока питания (PSU)
+- **Автоматический расчет мощности:**
+  - TDP CPU + TDP GPU (если есть) + 100W (для остальных компонентов) + 20% запас
+  - Показать рекомендуемую мощность
+- Фильтры: мощность, эффективность, модульность
+- **Предупреждение:** если выбранный БП < рекомендуемой мощности
+- **Проверка:** длина БП <= max_psu_length корпуса (если указана)
+
+#### Шаг 9: Периферия (опционально)
+- Пользователь может добавить:
+  - Монитор
+  - Клавиатуру
+  - Мышь
+  - Наушники
+- Фильтры по категориям и цене
+
+#### Шаг 10: Финальный экран
+**Отображение полной сборки:**
+- Список всех выбранных компонентов с изображениями и ценами
+- **Общая стоимость** сборки
+- **Расчет производительности** (FPS в играх - см. раздел "Калькулятор производительности")
+- **Предупреждения о совместимости** (если есть)
+
+**Действия:**
+- **Сохранить сборку** (требуется авторизация)
+  - Ввод названия и описания
+  - Выбор: сделать публичной или приватной
+- **Поделиться сборкой**
+  - Генерация уникальной ссылки (даже для неавторизованных пользователей)
+- **Экспорт в PDF**
+  - Генерация PDF документа со всеми деталями сборки
+- **Редактировать сборку**
+  - Вернуться на любой шаг и изменить компонент
+- **Купить компоненты**
+  - Показать все ссылки на магазины для каждого компонента
+
+---
+
+### 5. Проверка совместимости (глубокая проверка)
+
+Система должна автоматически проверять совместимость на каждом шаге конфигуратора.
+
+#### 5.1 Критические проверки (блокируют выбор компонента)
+- **Сокет CPU и материнской платы** должны совпадать
+- **Тип RAM** (DDR4/DDR5) должен соответствовать типу, поддерживаемому материнской платой
+- **Форм-фактор материнской платы** должен быть совместим с форм-фактором корпуса
+- **Длина GPU** не должна превышать `max_gpu_length` корпуса
+- **Длина БП** не должна превышать `max_psu_length` корпуса (если указана)
+
+#### 5.2 Предупреждения (не блокируют, но показывают warning)
+- **Недостаточная мощность БП**
+  - Расчет: TDP CPU + TDP GPU + 100W + 20% запас
+  - Если мощность БП ниже, показать предупреждение с рекомендуемой мощностью
+- **TDP кулера < TDP процессора**
+  - Предупреждение: "Выбранная система охлаждения может не справиться с охлаждением процессора"
+- **Превышение максимального объема RAM**
+  - Если общий объем RAM > max_ram материнской платы
+- **Высота кулера превышает допустимую в корпусе**
+  - Если `height` кулера > `max_cpu_cooler_height` корпуса
+- **Недостаточное количество M.2 слотов**
+  - Если количество NVMe накопителей > `m2_slots` материнской платы
+
+#### 5.3 Реализация
+- Создать отдельный модуль/сервис `compatibilityService.js`
+- API endpoint: `POST /api/compatibility/check`
+- Принимает текущую конфигурацию сборки
+- Возвращает объект с результатами проверки:
+```javascript
+{
+  isCompatible: true/false,
+  errors: [], // критические ошибки
+  warnings: [] // предупреждения
+}
+```
+
+---
+
+### 6. Калькулятор производительности (FPS в играх)
+
+**Цель:** Показать пользователю примерную производительность его сборки в популярных играх.
+
+#### 6.1 База данных игр
+Создать таблицу `games` с популярными играми:
+- Cyberpunk 2077
+- GTA V
+- Valorant
+- Counter-Strike 2
+- Fortnite
+- Red Dead Redemption 2
+- Apex Legends
+- Call of Duty: Warzone
+- Minecraft (с шейдерами)
+- The Witcher 3
+
+Для каждой игры указать:
+- `min_cpu_score` - минимальный балл CPU для 60 FPS
+- `min_gpu_score` - минимальный балл GPU для 60 FPS
+- `recommended_cpu_score` - рекомендуемый балл для 120+ FPS
+- `recommended_gpu_score` - рекомендуемый балл для 120+ FPS
+
+#### 6.2 Алгоритм расчета
+```javascript
+function calculateFPS(game, cpuScore, gpuScore, resolution, graphicsQuality) {
+  // Базовый FPS (для 1080p Medium)
+  let baseFPS = 60;
+  
+  // Коэффициент производительности
+  const cpuFactor = cpuScore / game.recommended_cpu_score;
+  const gpuFactor = gpuScore / game.recommended_gpu_score;
+  
+  // Средний фактор (GPU обычно важнее для игр, вес 70/30)
+  const performanceFactor = (gpuFactor * 0.7) + (cpuFactor * 0.3);
+  
+  baseFPS = baseFPS * performanceFactor;
+  
+  // Коррекция по разрешению
+  if (resolution === '1440p') baseFPS *= 0.7;
+  if (resolution === '4K') baseFPS *= 0.4;
+  
+  // Коррекция по качеству графики
+  if (graphicsQuality === 'Low') baseFPS *= 1.4;
+  if (graphicsQuality === 'High') baseFPS *= 0.8;
+  if (graphicsQuality === 'Ultra') baseFPS *= 0.6;
+  
+  return Math.round(baseFPS);
+}
+```
+
+#### 6.3 Отображение результатов
+На финальном экране конфигуратора показать таблицу:
+
+| Игра | 1080p Low | 1080p Medium | 1080p Ultra | 1440p Ultra | 4K Ultra |
+|------|-----------|--------------|-------------|-------------|----------|
+| Cyberpunk 2077 | 120 FPS | 90 FPS | 65 FPS | 45 FPS | 25 FPS |
+| Valorant | 300+ FPS | 280 FPS | 220 FPS | 180 FPS | 120 FPS |
+| ... | ... | ... | ... | ... | ... |
+
+**Примечание:** Указать, что это приблизительные расчеты и реальная производительность может отличаться.
+
+---
+
+### 7. Личный кабинет пользователя
+
+**Доступ:** только для авторизованных пользователей
+
+**Разделы:**
+
+#### 7.1 Мои сборки
+- Список всех сохраненных сборок пользователя
+- Для каждой сборки:
+  - Название
+  - Дата создания
+  - Общая стоимость
+  - Статус (публичная/приватная)
+  - Изображения компонентов
+  - Действия:
+    - **Просмотр** - открыть детали сборки
+    - **Редактировать** - открыть конфигуратор с загруженной конфигурацией
+    - **Удалить** - удалить сборку (с подтверждением)
+    - **Опубликовать/Скрыть** - изменить статус публичности
+    - **Поделиться** - получить ссылку для шаринга
+    - **Экспорт в PDF**
+
+#### 7.2 История покупок
+- Список всех покупок пользователя
+- Для каждой покупки:
+  - Дата покупки
+  - Сборка (ссылка на сборку)
+  - Общая сумма
+  - Статус (pending/completed/cancelled)
+
+#### 7.3 Избранные компоненты
+- Список компонентов, добавленных в избранное
+- Возможность добавить компонент в избранное из каталога
+- Быстрое добавление в конфигуратор
+
+#### 7.4 Настройки профиля
+- Изменение username
+- Изменение email
+- Изменение пароля
+- Удаление аккаунта
+
+---
+
+### 8. Публичные сборки
+
+**Доступ:** для всех пользователей (включая неавторизованных)
+
+#### 8.1 Галерея сборок
+- Отображение всех публичных сборок (где `is_public = 1`)
+- Карточки сборок:
+  - Название сборки
+  - Автор (username)
+  - Дата создания
+  - Общая стоимость
+  - Средний рейтинг (звезды)
+  - Количество комментариев
+  - Миниатюры компонентов
+
+#### 8.2 Фильтры
+- По бюджету (диапазон цены)
+- По назначению (игровой/рабочий/офисный)
+- По дате (новые/старые)
+
+#### 8.3 Сортировка
+- По популярности (количество просмотров или рейтингу)
+- По новизне (дата создания)
+- По цене (возрастание/убывание)
+- По рейтингу
+
+#### 8.4 Детальная страница сборки
+При клике на сборку открывается страница с:
+- Полной информацией о сборке
+- Всеми компонентами с характеристиками и ценами
+- Расчетом производительности (FPS)
+- Общей стоимостью
+- Автором сборки
+- Датой создания
+- **Рейтинговая система:**
+  - Отображение среднего рейтинга (звезды)
+  - Возможность поставить свой рейтинг (только для авторизованных)
+  - Один рейтинг на пользователя
+- **Комментарии:**
+  - Список комментариев
+  - Возможность добавить комментарий (только для авторизованных)
+  - Отображение автора и даты комментария
+- **Действия:**
+  - **Клонировать сборку** - копировать в свой личный кабинет и модифицировать
+  - **Поделиться** - получить ссылку
+  - **Экспорт в PDF**
+
+---
+
+### 9. Сравнение сборок
+
+**Функция:** Возможность сравнить 2-3 сборки между собой.
+
+#### 9.1 Интерфейс
+- На странице "Мои сборки" или "Публичные сборки":
+  - Чекбоксы для выбора сборок
+  - Кнопка "Сравнить" (активируется при выборе 2-3 сборок)
+
+#### 9.2 Страница сравнения
+Таблица сравнения:
+
+| Компонент | Сборка 1 | Сборка 2 | Сборка 3 |
+|-----------|----------|----------|----------|
+| CPU | Intel i7-13700K | AMD Ryzen 9 7900X | Intel i5-13400F |
+| Motherboard | ... | ... | ... |
+| GPU | RTX 4070 Ti | RX 7900 XT | RTX 4060 Ti |
+| ... | ... | ... | ... |
+| **Общая цена** | 150,000₸ | 180,000₸ | 100,000₸ |
+| **FPS в Cyberpunk (1080p Ultra)** | 85 | 90 | 60 |
+| **FPS в Valorant (1080p)** | 300+ | 300+ | 250 |
+| ... | ... | ... | ... |
+
+**Цветовая индикация:**
+- Зеленый - лучшее значение в категории
+- Красный - худшее значение
+
+---
+
+### 10. Экспорт и шаринг
+
+#### 10.1 Генерация PDF
+Создать endpoint: `GET /api/builds/:id/export-pdf`
+
+**Содержимое PDF:**
+- Название сборки
+- Автор и дата создания
+- Список всех компонентов с:
+  - Изображениями
+  - Полными характеристиками
+  - Ценами
+  - Ссылками на магазины
+- Общая стоимость
+- Таблица производительности (FPS)
+- Предупреждения о совместимости (если есть)
+
+**Технология:** использовать библиотеку `pdfkit` или `puppeteer`
+
+#### 10.2 Уникальная ссылка для шаринга
+- При сохранении сборки генерировать уникальный `share_token` (например, UUID)
+- Ссылка формата: `https://yoursite.com/builds/shared/:share_token`
+- По этой ссылке любой пользователь (даже неавторизованный) может просмотреть сборку
+- Endpoint: `GET /api/builds/shared/:share_token`
+
+---
+
+### 11. Интеграция с API для получения данных о комплектующих
+
+**Задача:** Проверить доступность открытых API для автоматического получения данных о комплектующих.
+
+#### 11.1 Возможные источники
+- **PCPartPicker API** (если доступен)
+- **Amazon Product Advertising API**
+- **Scraped данные** (с разрешения) с сайтов типа Newegg, Amazon
+- **Локальные магазины Казахстана** (Kaspi.kz, Mechta.kz) - проверить наличие API
+
+#### 11.2 Реализация
+- Если API доступны:
+  - Создать сервис для интеграции
+  - Периодическое обновление цен (cron job)
+  - Endpoint: `POST /api/admin/components/sync` (для ручного обновления)
+- Если API недоступны:
+  - Создать заглушку для будущей интеграции
+  - Комментарии в коде о возможных источниках
+  - Пока все данные вводятся вручную через админ-панель
+
+#### 11.3 Автоматическое обновление цен
+- Если интеграция с API реализована:
+  - Cron job для ежедневного обновления цен
+  - Логирование изменений цен
+  - Уведомление пользователей (опционально) о снижении цен на компоненты из их сборок
+
+---
+
+## Дизайн и UI/UX
+
+### Общий стиль
+- **Минималистичный** и чистый дизайн
+- **Современный** интерфейс с плавными анимациями
+- **Адаптивный дизайн** (mobile-first подход)
+- Использование **Tailwind CSS** для всех стилей
+
+### Цветовая схема
+
+#### Светлая тема
+- **Фон:** белый (#FFFFFF) и светло-серый (#F9FAFB)
+- **Текст:** темно-серый (#111827)
+- **Акценты:** синий (#3B82F6) и голубой (#60A5FA)
+- **Границы:** светло-серый (#E5E7EB)
+
+#### Темная тема
+- **Фон:** темно-серый (#1F2937) и очень темный (#111827)
+- **Текст:** белый (#F9FAFB) и светло-серый (#E5E7EB)
+- **Акценты:** голубой (#60A5FA) и синий (#3B82F6)
+- **Границы:** серый (#374151)
+
+### Переключатель темы
+- Иконка солнца/луны в header
+- Сохранение выбора темы в localStorage
+- Плавный переход между темами
+
+### Компоненты UI
+
+#### Карточки товаров
+- Закругленные углы (rounded-lg)
+- Тень при hover (shadow-lg)
+- Hover эффект с увеличением (scale-105)
+- Transition для плавности
+
+#### Кнопки
+- **Primary:** синий фон, белый текст
+- **Secondary:** прозрачный фон, синяя граница
+- **Danger:** красный фон для удаления
+- Hover эффекты
+
+#### Формы
+- Четкие labels
+- Валидация с сообщениями об ошибках
+- Focus состояния с синей границей
+
+#### Модальные окна
+- Затемнение фона (backdrop)
+- Анимация появления (fade + scale)
+- Кнопка закрытия (X)
+
+#### Прогресс-бар для конфигуратора
+- Горизонтальный степпер
+- Отображение текущего шага
+- Возможность перехода на предыдущие шаги
+
+#### Иконки
+- Использовать **heroicons** или **react-icons**
+- Консистентный стиль по всему сайту
+
+#### Toast уведомления
+- Для успешных операций (зеленый)
+- Для ошибок (красный)
+- Для предупреждений (желтый)
+- Автоматическое исчезновение через 3-5 секунд
+
+### Навигация
+
+#### Header
+- Логотип слева
+- Меню навигации:
+  - Главная
+  - Конфигуратор
+  - Каталог (dropdown с категориями)
+  - Публичные сборки
+  - О нас / Контакты
+- Правая часть:
+  - Переключатель темы
+  - Если авторизован: аватар + dropdown (Личный кабинет, Выйти)
+  - Если не авторизован: Войти / Регистрация
+
+#### Footer
+- Ссылки на соцсети
+- Контактная информация
+- Копирайт
+
+### Анимации
+- **Плавные переходы:** transition-all duration-300
+- **Hover эффекты:** увеличение карточек, изменение цвета кнопок
+- **Loading состояния:** спиннеры для асинхронных операций
+- **Скролл анимации:** fade-in при скролле (опционально, если хочется эффектности)
+
+### Адаптивность
+- **Desktop:** 1280px+ (полный функционал, sidebar для фильтров)
+- **Tablet:** 768px-1279px (адаптированная сетка, коллапсируемые фильтры)
+- **Mobile:** <768px (вертикальная навигация, стековый layout)
+
+---
+
+## Дополнительные требования
+
+### Безопасность
+
+#### Валидация
+- **Frontend:** React Hook Form с Yup или Zod для валидации форм
+- **Backend:** Express Validator для всех входных данных
+- Проверка типов данных, длины строк, формата email
+
+#### Защита от атак
+- **SQL-инъекции:** использовать параметризованные запросы в SQLite
+- **XSS:** санитизация всех пользовательских вводов, использование React (автоматическая защита)
+- **CSRF:** использовать csrf-токены для форм
+- **Rate limiting:** ограничение количества запросов с одного IP (express-rate-limit)
+
+#### CORS
+- Настроить CORS для разрешения запросов только с фронтенд домена
+- В разработке: разрешить localhost
+
+#### Хеширование паролей
+- Использовать **crypto.pbkdf2** с salt (минимум 10,000 итераций)
+- Пример:
+```javascript
+const crypto = require('crypto');
+
+function hashPassword(password) {
+  return new Promise((resolve, reject) => {
+    const salt = crypto.randomBytes(16).toString('hex');
+    crypto.pbkdf2(password, salt, 10000, 64, 'sha512', (err, derivedKey) => {
+      if (err) reject(err);
+      resolve(salt + ':' + derivedKey.toString('hex'));
+    });
+  });
+}
+
+function verifyPassword(password, hash) {
+  return new Promise((resolve, reject) => {
+    const [salt, key] = hash.split(':');
+    crypto.pbkdf2(password, salt, 10000, 64, 'sha512', (err, derivedKey) => {
+      if (err) reject(err);
+      resolve(key === derivedKey.toString('hex'));
+    });
+  });
+}
+```
+
+### Производительность
+
+#### Frontend
+- **Lazy loading изображений:** использовать `loading="lazy"` атрибут
+- **Code splitting:** React.lazy() для больших компонентов
+- **Мемоизация:** React.memo для компонентов, useMemo/useCallback для дорогих вычислений
+- **Виртуализация списков:** если списков много (react-window или react-virtualized)
+
+#### Backend
+- **Пагинация:** для всех списков (каталоги, комментарии)
+  - Параметры: `page`, `limit`
+  - Ответ: `{ data: [], total: X, page: Y, totalPages: Z }`
+- **Индексы в БД:** создать индексы для часто запрашиваемых полей (например, `socket`, `price`)
+- **Кэширование:** кэшировать результаты расчета FPS, статистику админ-панели (in-memory или Redis в будущем)
+
+#### Изображения
+- Оптимизация размера изображений (сжатие при загрузке)
+- Использование современных форматов (WebP) с fallback
+
+### UX улучшения
+
+#### Loading состояния
+- Спиннеры для всех асинхронных операций
+- Skeleton screens для загрузки каталогов и сборок
+- Disable кнопок во время обработки запроса
+
+#### Сообщения об ошибках
+- Понятные и информативные сообщения
+- На русском языке
+- С предложением действий (например: "Попробуйте позже" или "Обратитесь в поддержку")
+
+#### Подтверждения
+- Модальные окна для критических действий:
+  - Удаление сборки
+  - Удаление компонента (в админке)
+  - Удаление аккаунта
+- Текст: "Вы уверены? Это действие нельзя отменить"
+
+#### Автосохранение в конфигураторе
+- Сохранять текущее состояние конфигуратора в localStorage
+- При возврате на страницу предлагать восстановить незавершенную сборку
+- Кнопка "Очистить сборку" для начала заново
+
+#### Feedback
+- Toast уведомления для всех действий:
+  - Успешное сохранение: "Сборка успешно сохранена!"
+  - Ошибка: "Не удалось сохранить сборку. Попробуйте еще раз."
+  - Добавление в избранное: "Компонент добавлен в избранное"
+
+### SEO (опционально, но желательно)
+- Мета-теги для главной страницы и публичных сборок
+- Open Graph теги для красивого шаринга в соцсетях
+- Semantic HTML (header, main, section, article)
+
+---
+
+## API Endpoints
+
+### Аутентификация
+- `POST /api/auth/register` - регистрация
+- `POST /api/auth/login` - вход
+- `POST /api/auth/logout` - выход
+- `GET /api/auth/me` - получить данные текущего пользователя
+
+### Компоненты (публичные)
+- `GET /api/components/:category` - получить список компонентов категории
+  - Query params: `page`, `limit`, `brand`, `minPrice`, `maxPrice`, `search`, `sort`
+- `GET /api/components/:category/:id` - получить один компонент
+
+### Сборки
+- `POST /api/builds` - создать новую сборку (auth required)
+- `GET /api/builds` - получить сборки текущего пользователя (auth required)
+- `GET /api/builds/:id` - получить одну сборку (auth required)
+- `PUT /api/builds/:id` - обновить сборку (auth required)
+- `DELETE /api/builds/:id` - удалить сборку (auth required)
+- `GET /api/builds/public` - получить публичные сборки
+- `GET /api/builds/shared/:token` - получить сборку по share token
+- `GET /api/builds/:id/export-pdf` - экспорт в PDF
+
+### Рейтинги и комментарии
+- `POST /api/builds/:id/ratings` - поставить рейтинг (auth required)
+- `GET /api/builds/:id/ratings` - получить рейтинги сборки
+- `POST /api/builds/:id/comments` - добавить комментарий (auth required)
+- `GET /api/builds/:id/comments` - получить комментарии сборки
+
+### Проверка совместимости
+- `POST /api/compatibility/check` - проверить совместимость конфигурации
+
+### Калькулятор FPS
+- `POST /api/performance/calculate` - рассчитать FPS для конфигурации
+
+### Админ (admin role required)
+- `POST /api/admin/components/:category` - создать компонент
+- `PUT /api/admin/components/:category/:id` - обновить компонент
+- `DELETE /api/admin/components/:category/:id` - удалить компонент
+- `GET /api/admin/stats` - получить статистику
+- `POST /api/admin/games` - добавить игру для расчета FPS
+- `POST /api/admin/components/sync` - синхронизация с внешним API (если реализовано)
+
+---
+
+## Приоритеты разработки
+
+### Этап 1: Основа (высокий приоритет)
+1. Настройка проекта (backend + frontend)
+2. База данных SQLite с миграциями
+3. Аутентификация (регистрация, вход, сессии)
+4. Базовое API для компонентов (CRUD)
+5. Админ-панель для добавления компонентов
+
+### Этап 2: Ядро функционала (высокий приоритет)
+6. Каталог комплектующих (все категории)
+7. Конфигуратор с пошаговым мастером
+8. Проверка совместимости (критические проверки)
+9. Сохранение сборок в личном кабинете
+
+### Этап 3: Дополнительный функционал (средний приоритет)
+10. Калькулятор производительности (FPS)
+11. Публичные сборки
+12. Рейтинги и комментарии
+13. Сравнение сборок
+14. Экспорт в PDF и шаринг
+
+### Этап 4: Полировка (низкий приоритет)
+15. Темная тема
+16. Оптимизация производительности
+17. Улучшение UI/UX (анимации, transitions)
+18. Интеграция с внешними API (если возможно)
+19. SEO оптимизация
+
+---
+
+## Тестовые данные
+
+Для демонстрации и тестирования создай базовые данные:
+
+### Пользователи
+- Админ: `admin@example.com` / `admin123` (роль: admin)
+- Обычный пользователь: `user@example.com` / `user123` (роль: user)
+
+### Компоненты (минимум 5-10 шт каждой категории)
+
+#### Процессоры
+- Intel Core i5-13400F
+- Intel Core i7-13700K
+- AMD Ryzen 5 7600X
+- AMD Ryzen 7 7700X
+- AMD Ryzen 9 7900X
+- Intel Core i9-13900K
+
+#### Видеокарты
+- NVIDIA GeForce RTX 4060
+- NVIDIA GeForce RTX 4060 Ti
+- NVIDIA GeForce RTX 4070
+- NVIDIA GeForce RTX 4070 Ti
+- AMD Radeon RX 7600
+- AMD Radeon RX 7700 XT
+- AMD Radeon RX 7900 XT
+
+#### Материнские платы
+- MSI B660M-A (Intel, LGA1700, DDR4)
+- ASUS TUF Gaming Z690 (Intel, LGA1700, DDR5)
+- Gigabyte B650 AORUS Elite (AMD, AM5, DDR5)
+- MSI MAG B550 TOMAHAWK (AMD, AM4, DDR4)
+
+#### RAM
+- Corsair Vengeance 16GB (2x8GB) DDR4 3200MHz
+- G.Skill Ripjaws V 32GB (2x16GB) DDR4 3600MHz
+- Kingston FURY Beast 16GB (2x8GB) DDR5 5600MHz
+- Corsair Dominator Platinum 32GB (2x16GB) DDR5 6000MHz
+
+#### Накопители
+- Samsung 970 EVO Plus 1TB NVMe
+- WD Blue SN570 500GB NVMe
+- Crucial MX500 1TB SATA SSD
+- Seagate Barracuda 2TB HDD
+
+#### БП
+- Corsair RM750 750W 80+ Gold
+- EVGA SuperNOVA 650W 80+ Gold
+- Cooler Master MWE 600W 80+ Bronze
+- Seasonic Focus GX-850 850W 80+ Gold
+
+#### Корпуса
+- NZXT H510 (Mid Tower, ATX)
+- Fractal Design Meshify C (Mid Tower, ATX)
+- Lian Li O11 Dynamic (Mid Tower, ATX)
+- Cooler Master MasterBox Q300L (Micro-ATX)
+
+#### Охлаждение
+- Noctua NH-D15 (Air Cooler)
+- be quiet! Dark Rock Pro 4 (Air Cooler)
+- Corsair iCUE H100i RGB (240mm AIO)
+- NZXT Kraken X63 (280mm AIO)
+
+### Игры для расчета FPS
+- Cyberpunk 2077
+- GTA V
+- Valorant
+- CS2
+- Fortnite
+- RDR2
+
+---
+
+## Финальные замечания
+
+1. **Не использовать Docker** - проект должен запускаться с помощью `npm install` и `npm start`
+
+2. **Простая аутентификация:**
+   - express-session для сессий
+   - crypto.pbkdf2 для хеширования паролей
+   - Без JWT
+
+3. **Код должен быть:**
+   - Чистым и читаемым
+   - С комментариями для сложной логики
+   - Модульным (разделение на компоненты/сервисы)
+
+4. **README.md должен включать:**
+   - Описание проекта
+   - Инструкции по установке
+   - Инструкции по запуску (backend и frontend отдельно)
+   - Описание структуры БД
+   - Список доступных API endpoints
+   - Тестовые логины/пароли
+
+5. **Приоритет разработки:**
+   - Сначала базовый функционал (этапы 1-2)
+   - Затем дополнительные фичи (этапы 3-4)
+   - Обязательно реализовать критическую проверку совместимости
+
+6. **UI/UX:**
+   - Минималистичный дизайн с Tailwind CSS
+   - Обе темы (светлая/темная)
+   - Адаптивность для всех устройств
+   - Плавные анимации и transitions
+
+Создай полностью рабочий прототип сайта со всем перечисленным функционалом!
